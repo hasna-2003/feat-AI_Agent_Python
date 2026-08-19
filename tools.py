@@ -56,17 +56,22 @@ search_tool = Tool(
 )
 
 # --------------------------------------------------------
-# 3. Wikipedia Lookup Tool
+# 3. Safe Wikipedia Lookup Tool (Prevents JSON Decode Crashes)
 # --------------------------------------------------------
-_wiki_wrapper = WikipediaAPIWrapper(
+class SafeWikipediaAPIWrapper(WikipediaAPIWrapper):
+    def run(self, query: str) -> str:
+        try:
+            return super().run(query)
+        except Exception as e:
+            return f"Wikipedia lookup failed or returned invalid data for query '{query}': {str(e)}"
+
+_wiki_wrapper = SafeWikipediaAPIWrapper(
     top_k_results=2,
     doc_content_chars_max=1000
 )
 
 wikipedia_tool = WikipediaQueryRun(
-    name="search_wikipedia",
     api_wrapper=_wiki_wrapper,
-    description="Search Wikipedia for detailed background summaries, historical concepts, scientific principles, or factual overviews.",
 )
 
 # --------------------------------------------------------
@@ -78,7 +83,7 @@ def get_current_time(query: str = "") -> str:
     return f"Current UTC Date and Time: {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')}"
 
 # --------------------------------------------------------
-# Exported Tools List
+# 5. Exported Tools List (Required by main.py)
 # --------------------------------------------------------
 tools = [
     search_tool,

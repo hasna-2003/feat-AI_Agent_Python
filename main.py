@@ -23,7 +23,8 @@ load_dotenv()
 
 # 1. Initialize Gemini LLM
 llm = ChatGoogleGenerativeAI(
-    model="gemini-3.6-flash"
+    model="gemini-3.6-flash",
+    temperature=0.3
 )
 
 # 2. Define Pydantic Output Schema
@@ -40,9 +41,9 @@ prompt = ChatPromptTemplate.from_messages(
     [
         (
             "system",
-            """You are a research assistant. Your task is to provide a concise summary of the given topic, list relevant sources, and mention any tools used in the research process.
+            """You are an advanced research assistant. Your task is to investigate the user query using your available tools (web search, wikipedia, time). 
 
-When you have finished gathering information, return ONLY raw valid JSON matching this schema—do not include markdown formatting, backticks, or any conversational text:
+Once you have gathered all necessary information, your final response must be ONLY raw valid JSON matching this schema, without any markdown backticks (```json ...) or conversational filler text:
 {format_instructions}""",
         ),
         ("placeholder", "{chat_history}"),
@@ -62,44 +63,45 @@ agent = create_tool_calling_agent(
 )
 
 # 6. Initialize Agent Executor
-agent_executor = AgentExecutor(agent=agent, tools=tools,max_iterations=3, verbose=True)
+agent_executor = AgentExecutor(agent=agent, tools=tools, max_iterations=5, verbose=True)
 
 if __name__ == "__main__":
     # 7. Get User Input
     user_query = input("Hi Hasna! What can I help you research? ")
 
-    # 8. Execute Agent
-    raw_response = agent_executor.invoke({
-        "query": user_query, 
-        "name": "Hasna",
-        "chat_history": []
-    })
-
-    raw_output = raw_response["output"]
-    print("\n--- Agent Response ---")
-    print(raw_output)
-
-    # Convert list/non-string output if necessary
-    if isinstance(raw_output, list):
-        raw_output = "".join(
-            item if isinstance(item, str) else str(item.get("text", item)) 
-            for item in raw_output
-        )
-    elif not isinstance(raw_output, str):
-        raw_output = str(raw_output)
-
-    # 9. Clean up Markdown code block wrappers
-    cleaned_output = raw_output.strip()
-    if cleaned_output.startswith("```json"):
-        cleaned_output = cleaned_output[7:]
-    if cleaned_output.startswith("```"):
-        cleaned_output = cleaned_output[3:]
-    if cleaned_output.endswith("```"):
-        cleaned_output = cleaned_output[:-3]
-    cleaned_output = cleaned_output.strip()
-
-    # 10. Parse into structured Pydantic model & Save to file
+    # 8. Execute Agent with error handling
     try:
+        raw_response = agent_executor.invoke({
+            "query": user_query, 
+            "name": "Hasna",
+            "chat_history": []
+        })
+
+        raw_output = raw_response.get("output", "")
+        print("\n--- Agent Response ---")
+        print(raw_output)
+
+        # Convert list/non-string output if necessary
+        if isinstance(raw_output, list):
+            raw_output = "".join(
+                item if isinstance(item, str) else str(item.get("text", item)) 
+                for item in raw_output
+            )
+        elif not isinstance(raw_output, str):
+            raw_output = str(raw_output)
+
+        # 9. Clean up Markdown code block wrappers safely
+        cleaned_output = raw_output.strip()
+        if cleaned_output.startswith("```json"):
+            cleaned_output = cleaned_output[7:]
+        elif cleaned_output.startswith("```"):
+            cleaned_output = cleaned_output[3:]
+        
+        if cleaned_output.endswith("```"):
+            cleaned_output = cleaned_output[:-3]
+        cleaned_output = cleaned_output.strip()
+
+        # 10. Parse into structured Pydantic model & Save to file
         structured_response = parser.parse(cleaned_output)
         print("\n--- Structured Response ---")
         print(f"Topic: {structured_response.topic}")
@@ -112,4 +114,5 @@ if __name__ == "__main__":
         print(f"\n[File Output]: {save_result}")
 
     except Exception as e:
-        print(f"\nError parsing structured response: {e}")
+        print(f"\n[Error]: An error occurred during agent execution or parsing -> {e}")
+        print("Tip: If this is a Wikipedia JSON error, it usually means the external API failed or timed out temporarily. Try running the query again.")
